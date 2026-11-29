@@ -1,5 +1,36 @@
 # CHANGELOG IN STEPS
 
+## v1.1.0 - 29/11/2026
+
+### FIXES
+
+#### Editing
+* **RichEdit Beep Silenced:** The annoying system beep that triggers natively when moving the caret past the boundaries of the text has been completely silenced during editing.
+
+#### Indentation
+* **Background Highlight Sticking on Conversion:** Fixed a visual glitch where converting spaces to tabs while the cursor was on the first line with Highlight Current Line active would accidentally paint the entire document background with the highlight color.
+
+#### File Tree
+* **Drag-and-Drop Cancellation:** Pressing `ESC` while dragging folders or files now instantly terminates the drag operation, cleanly releasing mouse capture and restoring the cursor state.
+* **Creation Abort Safety:** Pressing `ESC` during the creation or labeling of a new file or folder now completely aborts the process, closes any placeholder tabs generated, and wipes the pending item cleanly from disk.
+
+#### Shortcuts & Menus
+* **Gutter Shortcut Conflict:** Changed the Line Numbers shortcut from `Ctrl+Shift+N` to `Ctrl+Shift+G`. This resolves the interface conflict, ensuring `Ctrl+Shift+N` functions exclusively to create a New Folder when the File Tree is focused.
+
+### IMPLEMENTATIONS
+
+#### Context Menu
+* **Editor Right-Click Menu:** Implemented a clean, dedicated context menu inside the RichEdit workspace providing quick access to native text operations: Undo, Cut, Copy, Paste, and Delete.
+
+#### Selection & Highlights
+* **Triple-Click Selection:** Added native triple-click support to seamlessly select an entire logical line or paragraph, fully compatible with Word Wrap.
+
+#### Code Highlighting
+* **Compound Assignment Operators:** The Universal Highlighter now intelligently recognizes multi-character compound assignment and concatenation operators. Operators such as `:=`, `+=`, `-=`, `*=`, `/=`, `%=`, `.=`, `..=`, and others will now accurately trigger the bold-italic highlight on the left-hand variable name instead of breaking on intermediate symbols.
+
+---
+
+
 ## v1.0.91 - 11/11/2026
 
 ### HOTFIX

@@ -21,7 +21,7 @@ namespace langcore {
 // Texto
 // ---------------------------------------------------------------------------
 
-// Acrescenta um code point. Em texto de 16 bits, fora do BMP vira par
+// Acrescenta um code point. Em texto de 16 bits, fora do plano básico vira par
 // substituto. Substitutos soltos viram U+FFFD.
 template <class S>
 void AppendCodePoint(S& out, uint32_t cp)

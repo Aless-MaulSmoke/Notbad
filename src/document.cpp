@@ -1,276 +1,7 @@
 #include "notbad.h"
+#include "editor_nb.h"
 #include <commctrl.h>
 #include <richedit.h>
-
-static LPCWSTR g_pszRichEditClass = NULL;
-static HMODULE g_hRichEditLib = NULL;
-
-static LPCWSTR GetRichEditClass(void)
-{
-    if (g_pszRichEditClass != NULL)
-        return g_pszRichEditClass;
-
-    g_hRichEditLib = LoadLibraryW(L"Msftedit.dll");
-    if (g_hRichEditLib != NULL)
-    {
-        g_pszRichEditClass = L"RICHEDIT50W";
-        return g_pszRichEditClass;
-    }
-
-    g_hRichEditLib = LoadLibraryW(L"Riched20.dll");
-    g_pszRichEditClass = L"RichEdit20W";
-    return g_pszRichEditClass;
-}
-
-// Atualiza titulo da aba, da janela e menus depois de o estado "modificado"
-// ter sido alterado por fora do fluxo normal de edicao.
-static void RefreshModifiedUi(HWND hEdit)
-{
-    Document* pDoc = DocFromEdit(hEdit);
-
-    if (pDoc == NULL)
-        return;
-
-    DocUpdateTabTitle(pDoc);
-    if (pDoc == g_pActiveDoc)
-        UpdateWindowTitle();
-    UpdateEditMenuState(g_hWndMain);
-}
-
-static LRESULT CALLBACK RichEditSubclassProc(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam,
-                                             UINT_PTR uIdSubclass, DWORD_PTR dwRefData)
-{
-    LRESULT result;
-    Document* pDoc = (Document*)dwRefData;
-
-    (void)uIdSubclass;
-
-    // O clique que reativa uma janela inativa nao pode ser descartado pelo
-    // RichEdit; MA_ACTIVATE garante que o botao chegue ao controle e que o
-    // caret seja posicionado no ponto clicado logo no primeiro clique.
-    if (msg == WM_MOUSEACTIVATE)
-        return MA_ACTIVATE;
-
-    // Shift e Ctrl sozinhos: o RichEdit usa o par Ctrl+Shift para trocar a
-    // direcao de leitura do paragrafo, o que marcava como modificado um arquivo
-    // limpo. Os atalhos com Shift/Ctrl consultam GetKeyState, entao descartar
-    // o WM_KEYDOWN/WM_KEYUP dessas teclas isoladas nao afeta nenhum deles.
-    if ((msg == WM_KEYDOWN || msg == WM_KEYUP) &&
-        (wParam == VK_SHIFT || wParam == VK_CONTROL))
-    {
-        return 0;
-    }
-
-    // Ctrl+Shift tambem e o atalho do Windows para trocar o idioma do teclado.
-    // A troca nao e uma edicao: se o RichEdit marcar o texto como modificado
-    // por causa dela, o estado anterior e restaurado.
-    if (msg == WM_INPUTLANGCHANGE)
-    {
-        BOOL wasModified = (BOOL)SendMessageW(hWnd, EM_GETMODIFY, 0, 0);
-
-        result = DefSubclassProc(hWnd, msg, wParam, lParam);
-
-        if (!wasModified && SendMessageW(hWnd, EM_GETMODIFY, 0, 0))
-        {
-            SendMessageW(hWnd, EM_SETMODIFY, FALSE, 0);
-            RefreshModifiedUi(hWnd);
-        }
-
-        return result;
-    }
-
-    // Modo Overwrite: o caractere digitado substitui o que esta sob o cursor.
-    if (msg == WM_CHAR && pDoc != NULL && pDoc->bOverwrite)
-    {
-        // Caminho normal: troca em uma operacao e descarta o WM_CHAR.
-        if (EditorTryOverwriteChar(hWnd, (WCHAR)wParam))
-            return 0;
-
-        EditorHandleOverwriteChar(hWnd, (WCHAR)wParam);
-    }
-
-    // O RichEdit recria o caret no foco e na troca de fonte; o formato de
-    // bloco do Overwrite precisa ser reaplicado depois disso.
-    if (msg == WM_SETFOCUS || msg == WM_KILLFOCUS || msg == WM_SETFONT)
-        EditorResetCaretShape();
-
-    if (msg == WM_LBUTTONDOWN)
-    {
-        POINT pt = { (short)LOWORD(lParam), (short)HIWORD(lParam) };
-
-        SetFocus(hWnd);
-        result = DefSubclassProc(hWnd, msg, wParam, lParam);
-
-        if ((GetKeyState(VK_SHIFT) & 0x8000) == 0)
-            EditorPlaceCaretAtPoint(hWnd, pt);
-
-        // O RichEdit acabou de recriar o caret no ponto clicado: reaplica o
-        // bloco do Overwrite.
-        EditorUpdateCaretShape(hWnd);
-
-        return result;
-    }
-
-    if (msg == WM_COPY)
-    {
-        EditorCopyToClipboard(hWnd, FALSE);
-        return 0;
-    }
-
-    if (msg == WM_CUT)
-    {
-        EditorCopyToClipboard(hWnd, TRUE);
-        return 0;
-    }
-
-    if (msg == WM_PASTE)
-    {
-        EditorPasteFromClipboard(hWnd);
-        return 0;
-    }
-
-    if (msg == WM_KEYDOWN)
-    {
-        BOOL ctrl = (GetKeyState(VK_CONTROL) & 0x8000) != 0;
-        BOOL alt = (GetKeyState(VK_MENU) & 0x8000) != 0;
-        BOOL shift = (GetKeyState(VK_SHIFT) & 0x8000) != 0;
-
-        if (ctrl && !alt && !shift)
-        {
-            if (wParam == 'C')
-            {
-                EditorCopyToClipboard(hWnd, FALSE);
-                return 0;
-            }
-            if (wParam == 'X')
-            {
-                EditorCopyToClipboard(hWnd, TRUE);
-                return 0;
-            }
-            if (wParam == 'V')
-            {
-                EditorPasteFromClipboard(hWnd);
-                return 0;
-            }
-        }
-    }
-
-    if (msg == WM_KEYDOWN && EditorHandleKeyDown(hWnd, wParam))
-    {
-        // Delete (e o Backspace de indentacao) sao tratados por nos: o RichEdit
-        // ja terminou, entao o cursor pode perder o estilo do realce.
-        if (wParam == VK_DELETE || wParam == VK_BACK)
-            EditorResetCaretStyle(hWnd);
-        return 0;
-    }
-
-    result = DefSubclassProc(hWnd, msg, wParam, lParam);
-
-    // Delete/Ctrl+Delete nativos agem no WM_KEYDOWN; o Backspace nativo age no
-    // WM_CHAR (8, ou 127 com Ctrl). Em ambos o cursor so e recalculado pelo
-    // RichEdit no fim da mensagem, entao o reset vem depois dela.
-    if ((msg == WM_KEYDOWN && wParam == VK_DELETE) ||
-        (msg == WM_CHAR && (wParam == 8 || wParam == 127)))
-    {
-        EditorResetCaretStyle(hWnd);
-    }
-
-    // O Enter nativo (sem auto-indent ou no inicio de uma linha vazia) recria
-    // o caret como barra no fim da mensagem; no Overwrite ele precisa voltar a
-    // ser o sublinhado.
-    if (pDoc != NULL && pDoc->bOverwrite &&
-        ((msg == WM_KEYDOWN && wParam == VK_RETURN) ||
-         (msg == WM_CHAR && wParam == L'\r')))
-    {
-        EditorUpdateCaretShape(hWnd);
-    }
-
-    if (msg == WM_SETFOCUS)
-    {
-        EditorPlaceCaretAtClick(hWnd);
-        EditorUpdateCaretShape(hWnd);
-    }
-
-    if (msg == WM_SETFONT)
-    {
-        // O WM_SETFONT mexe no formato padrao: reaplica a cor do texto.
-        EditorApplyTextColorTo(hWnd);
-        EditorUpdateCaretShape(hWnd);
-    }
-
-    if (msg == WM_KEYUP || msg == WM_LBUTTONUP)
-    {
-        if (DocFromEdit(hWnd) == g_pActiveDoc)
-        {
-            UpdateStatusBar();
-            InvalidateLineNumbers();
-        }
-    }
-
-    // Ctrl+roda muda o zoom so deste RichEdit: replica nas demais abas.
-    if (msg == WM_MOUSEWHEEL && (LOWORD(wParam) & MK_CONTROL) != 0 &&
-        DocFromEdit(hWnd) == g_pActiveDoc)
-    {
-        EditorSyncZoomFrom(hWnd);
-    }
-
-    if (msg == WM_VSCROLL || msg == WM_MOUSEWHEEL)
-        InvalidateLineNumbers();
-
-    // Rolagem e zoom fazem o RichEdit recriar o caret.
-    if (msg == WM_VSCROLL || msg == WM_HSCROLL || msg == WM_MOUSEWHEEL)
-        EditorUpdateCaretShape(hWnd);
-
-    if ((msg == WM_VSCROLL || msg == WM_HSCROLL || msg == WM_MOUSEWHEEL) &&
-        pDoc != NULL && pDoc == g_pActiveDoc)
-    {
-        EditorScheduleUniversalHighlight(pDoc);
-    }
-
-    // O RichEdit refaz o layout da linha nova recem-inserida pelo Enter e
-    // recria o caret fino depois do DefSubclassProc; no Overwrite o caret
-    // precisa voltar a ser o sublinhado depois de cada pintura, senao a barra
-    // fina "volta" visualmente ate o usuario digitar.
-    if (msg == WM_PAINT && pDoc != NULL)
-    {
-        if (pDoc->bOverwrite)
-            EditorUpdateCaretShape(hWnd);
-        EditorPaintEmptyLineHighlight(hWnd, pDoc);
-    }
-
-    return result;
-}
-
-static HWND CreateRichEdit(Document* pDoc)
-{
-    DWORD style = WS_CHILD | WS_VISIBLE | WS_VSCROLL | WS_HSCROLL |
-                  ES_MULTILINE | ES_AUTOVSCROLL | ES_AUTOHSCROLL |
-                  ES_NOHIDESEL | ES_WANTRETURN;
-
-    HWND hEdit = CreateWindowExW(WS_EX_CLIENTEDGE, GetRichEditClass(), L"",
-                                 style, 0, 0, 0, 0,
-                                 g_hWndMain, (HMENU)(INT_PTR)ID_EDIT,
-                                 g_hInstance, NULL);
-    if (hEdit == NULL)
-        return NULL;
-
-    EditorApplyWordWrapTo(hEdit, g_settings.wordWrap);
-    SendMessageW(hEdit, EM_SETEDITSTYLE, SES_EXTENDBACKCOLOR, SES_EXTENDBACKCOLOR);
-
-    SendMessageW(hEdit, EM_SETLIMITTEXT, MAX_EDIT_BUFFER, 0);
-    SendMessageW(hEdit, EM_SETUNDOLIMIT, 1000, 0);
-    SendMessageW(hEdit, EM_SETEVENTMASK, 0, ENM_CHANGE | ENM_SELCHANGE | ENM_SCROLL);
-    SetWindowSubclass(hEdit, RichEditSubclassProc, 1, (DWORD_PTR)pDoc);
-
-    if (g_hFont != NULL)
-        SendMessageW(hEdit, WM_SETFONT, (WPARAM)g_hFont, TRUE);
-
-    EditorApplyTextColorTo(hEdit);
-    EditorApplyTabWidthTo(hEdit);
-    EditorApplyGlobalZoomTo(hEdit);
-
-    return hEdit;
-}
 
 Document* DocActive(void)
 {
@@ -370,7 +101,7 @@ void DocUpdateTabTitle(Document* pDoc)
     DocGetDisplayName(pDoc, szTitle, ARRAYSIZE(szTitle));
 
     // O espaco extra a direita do texto reserva a area do botao de fechar
-    // desenhado pelo subclass da barra de abas (window.cpp).
+    // desenhado pelo subclass da barra de abas (window_nb.cpp).
     StringCchPrintfW(szName, ARRAYSIZE(szName), L"%s%s%s",
                      SendMessageW(pDoc->hEdit, EM_GETMODIFY, 0, 0) ? L"* " : L"",
                      szTitle, TabGetClosePadding());
@@ -452,7 +183,7 @@ Document* DocCreate(void)
     ZeroMemory(pDoc, sizeof(*pDoc));
     pDoc->encoding = (TextEncoding)g_settings.defaultEncoding;
     pDoc->untitledNum = DocAllocUntitledNumber();
-    pDoc->hEdit = CreateRichEdit(pDoc);
+    pDoc->hEdit = NbCreateRichEdit(pDoc);
     if (pDoc->hEdit == NULL)
     {
         delete pDoc;
@@ -475,6 +206,7 @@ Document* DocCreate(void)
         {
             g_documents.pop_back();
             DestroyWindow(pDoc->hEdit);
+            NbDocStateDestroy(pDoc);
             delete pDoc;
             return NULL;
         }
@@ -521,6 +253,7 @@ void DocDestroy(Document* pDoc)
     EditorCancelUniversalHighlightFor(pDoc);
     EditorClearCurrentLineHighlight(pDoc);
     DestroyWindow(pDoc->hEdit);
+    NbDocStateDestroy(pDoc);
     delete pDoc;
 
     if (wasActive)
@@ -564,6 +297,7 @@ void DocDestroyAll(void)
         EditorClearCurrentLineHighlight(g_documents[i]);
         if (IsWindow(g_documents[i]->hEdit))
             DestroyWindow(g_documents[i]->hEdit);
+        NbDocStateDestroy(g_documents[i]);
         delete g_documents[i];
     }
 
@@ -698,7 +432,7 @@ BOOL DocLoad(Document* pDoc, LPCWSTR lpFileName)
     else
     {
         // Aba oculta: nao mexe no editor agora; ao ativar, DocActivate reanalisa.
-        pDoc->bCodeHighlightSynced = FALSE;
+        NbDoc(pDoc)->bCodeHighlightSynced = FALSE;
     }
 
     return TRUE;

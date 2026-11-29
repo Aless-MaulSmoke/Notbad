@@ -83,7 +83,9 @@ static const LangIdEntry s_idsTable[] =
     NB_IDS(IDS_TREE_NEWFOLDER)
 };
 
-// Itens de menu: o comando (ID) e a chave do texto, que inclui o "\tCtrl+X".
+// Itens de menu: o comando (ID) e a chave do texto. O texto traduzido traz
+// apenas o rotulo (com o '&' do mnemonico); o sufixo "\tCtrl+..." vem do
+// texto atual do notbad.rc, unica fonte de exibicao dos atalhos.
 static const LangIdEntry s_menuItems[] =
 {
     NB_IDS(IDM_NEW),            NB_IDS(IDM_OPEN),           NB_IDS(IDM_OPENFOLDER),
@@ -470,12 +472,15 @@ static void ApplyMenuTexts(HMENU hMenu)
     for (i = 0; i < count; ++i)
     {
         MENUITEMINFOW mii = {};
+        WCHAR szCurrent[512] = {};
         LPCWSTR lpKey = NULL;
-        LPCWSTR lpText;
+        LPCWSTR lpTranslated;
         size_t k;
 
         mii.cbSize = sizeof(mii);
-        mii.fMask  = MIIM_ID | MIIM_SUBMENU | MIIM_FTYPE;
+        mii.fMask  = MIIM_ID | MIIM_SUBMENU | MIIM_FTYPE | MIIM_STRING;
+        mii.dwTypeData = szCurrent;
+        mii.cch = ARRAYSIZE(szCurrent);
         if (!GetMenuItemInfoW(hMenu, (UINT)i, TRUE, &mii))
             continue;
 
@@ -498,9 +503,28 @@ static void ApplyMenuTexts(HMENU hMenu)
             }
         }
 
-        lpText = LangGetString(lpKey);
-        if (lpText != NULL)
-            SetMenuItemText(hMenu, (UINT)i, lpText);
+        lpTranslated = LangGetString(lpKey);
+        if (lpTranslated != NULL)
+        {
+            std::wstring text(lpTranslated);
+            size_t tab = text.find(L'\t');
+
+            // A traducao traz so o rotulo; um atalho embutido (formato antigo
+            // dos JSONs) e descartado.
+            if (tab != std::wstring::npos)
+                text.erase(tab);
+
+            // O sufixo do atalho (do '\t' em diante) vem do texto atual do
+            // RC, unica fonte de exibicao das teclas.
+            {
+                LPCWSTR lpShortcut = wcschr(szCurrent, L'\t');
+
+                if (lpShortcut != NULL)
+                    text += lpShortcut;
+            }
+
+            SetMenuItemText(hMenu, (UINT)i, text.c_str());
+        }
 
         if (mii.hSubMenu != NULL)
             ApplyMenuTexts(mii.hSubMenu);

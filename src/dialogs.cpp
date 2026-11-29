@@ -2,9 +2,93 @@
 #include <commctrl.h>
 #include <richedit.h>
 
+#include <gdiplus.h>
+#pragma comment(lib, "gdiplus.lib")
+
 static PAGESETUPDLGW g_pageSetup;
 static BOOL          g_pageSetupInit = FALSE;
-static HBITMAP       g_hAboutLogo = NULL;
+
+static BOOL             g_gdiplusStarted = FALSE;
+static Gdiplus::Bitmap* g_pAboutLogo = NULL;
+static IStream*         g_pAboutLogoStream = NULL;
+static RECT             g_aboutLogoRect = { 0, 0, 0, 0 };
+
+static void FreeAboutLogo(void);
+
+// Carrega o PNG transparente embutido como RCDATA. O GDI+ faz o decode; o
+// stream fica vivo enquanto o Bitmap existir.
+static void LoadAboutLogo(void)
+{
+    HRSRC hRes;
+    HGLOBAL hData;
+    const BYTE* pData;
+    DWORD size;
+
+    FreeAboutLogo();
+
+    if (!g_gdiplusStarted)
+        return;
+
+    hRes = FindResourceW(g_hInstance, MAKEINTRESOURCEW(IDB_ABOUT_LOGO), RT_RCDATA);
+    if (hRes == NULL)
+        return;
+    size = SizeofResource(g_hInstance, hRes);
+    hData = LoadResource(g_hInstance, hRes);
+    if (hData == NULL || size == 0)
+        return;
+    pData = (const BYTE*)LockResource(hData);
+    if (pData == NULL)
+        return;
+
+    g_pAboutLogoStream = SHCreateMemStream(pData, (UINT)size);
+    if (g_pAboutLogoStream == NULL)
+        return;
+
+    g_pAboutLogo = Gdiplus::Bitmap::FromStream(g_pAboutLogoStream);
+    if (g_pAboutLogo == NULL || g_pAboutLogo->GetLastStatus() != Gdiplus::Ok)
+    {
+        delete g_pAboutLogo;
+        g_pAboutLogo = NULL;
+        g_pAboutLogoStream->Release();
+        g_pAboutLogoStream = NULL;
+    }
+}
+
+static void FreeAboutLogo(void)
+{
+    if (g_pAboutLogo != NULL)
+    {
+        delete g_pAboutLogo;
+        g_pAboutLogo = NULL;
+    }
+    if (g_pAboutLogoStream != NULL)
+    {
+        g_pAboutLogoStream->Release();
+        g_pAboutLogoStream = NULL;
+    }
+}
+
+// Desenha o PNG transparente direto no DC do dialogo. Nao pintamos fundo:
+// a area alfa compoe com o fundo real da janela (inclusive temas escuros).
+static void DrawAboutLogo(HDC hdc, const RECT* prc)
+{
+    int w;
+    int h;
+
+    if (g_pAboutLogo == NULL || prc == NULL)
+        return;
+
+    w = prc->right - prc->left;
+    h = prc->bottom - prc->top;
+    if (w <= 0 || h <= 0)
+        return;
+
+    Gdiplus::Graphics g(hdc);
+    g.SetCompositingMode(Gdiplus::CompositingModeSourceOver);
+    g.SetInterpolationMode(Gdiplus::InterpolationModeHighQualityBicubic);
+    g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHighQuality);
+    g.DrawImage(g_pAboutLogo, Gdiplus::Rect(prc->left, prc->top, w, h));
+}
 
 static INT_PTR CALLBACK AboutDlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM lParam)
 {
@@ -23,16 +107,13 @@ static INT_PTR CALLBACK AboutDlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM 
         StringCchPrintfW(szVersion, ARRAYSIZE(szVersion), szFormat, NOTBAD_VERSION);
         SetDlgItemTextW(hDlg, IDC_ABOUT_VERSION, szVersion);
 
-        if (g_hAboutLogo != NULL)
+        LoadAboutLogo();
+
         {
-            DeleteObject(g_hAboutLogo);
-            g_hAboutLogo = NULL;
-        }
-        g_hAboutLogo = LoadBitmapW(g_hInstance, MAKEINTRESOURCEW(IDB_ABOUT_LOGO));
-        if (g_hAboutLogo != NULL)
-        {
-            SendDlgItemMessageW(hDlg, IDC_ABOUT_IMAGE, STM_SETIMAGE,
-                                (WPARAM)IMAGE_BITMAP, (LPARAM)g_hAboutLogo);
+            RECT rcLogo = { 12, 12, 12 + 64, 12 + 64 };
+            MapDialogRect(hDlg, &rcLogo);
+            g_aboutLogoRect = rcLogo;
+            InvalidateRect(hDlg, &g_aboutLogoRect, TRUE);
         }
 
         SetFocus(GetDlgItem(hDlg, IDC_ABOUT_OK));
@@ -40,12 +121,20 @@ static INT_PTR CALLBACK AboutDlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM 
     }
 
     case WM_DESTROY:
-        if (g_hAboutLogo != NULL)
-        {
-            DeleteObject(g_hAboutLogo);
-            g_hAboutLogo = NULL;
-        }
+        FreeAboutLogo();
+        SetRectEmpty(&g_aboutLogoRect);
         return TRUE;
+
+    case WM_PAINT:
+    {
+        PAINTSTRUCT ps;
+        HDC hdc = BeginPaint(hDlg, &ps);
+
+        DrawAboutLogo(hdc, &g_aboutLogoRect);
+
+        EndPaint(hDlg, &ps);
+        return TRUE;
+    }
 
     case WM_NOTIFY:
     {
@@ -87,8 +176,18 @@ static INT_PTR CALLBACK AboutDlgProc(HWND hDlg, UINT msg, WPARAM wParam, LPARAM 
 
 void ShowAboutDialog(HWND hWnd)
 {
+    Gdiplus::GdiplusStartupInput gdiplusStartupInput;
+    ULONG_PTR gdiplusToken = 0;
+
+    g_gdiplusStarted =
+        (Gdiplus::GdiplusStartup(&gdiplusToken, &gdiplusStartupInput, NULL) == Gdiplus::Ok);
+
     DialogBoxParamW(g_hInstance, MAKEINTRESOURCEW(IDD_ABOUT), hWnd,
                     AboutDlgProc, 0);
+
+    if (g_gdiplusStarted)
+        Gdiplus::GdiplusShutdown(gdiplusToken);
+    g_gdiplusStarted = FALSE;
 }
 
 struct IndentDlgData

@@ -77,7 +77,7 @@ static void TestParser()
     CHECK(Parse<S>("{\"k\":\"a\\tb\\nc\\\"d\\\\e\\/f\\b\\f\\r\"}", m));
     CHECK(m[A<S>("k")] == CP<S>({'a', 9, 'b', 10, 'c', '"', 'd', '\\', 'e', '/', 'f', 8, 12, 13}));
 
-    // \u: BMP, maiusculas/minusculas, e par substituto (emoji U+1F600)
+    // \u: plano básico, maiusculas/minusculas, e par substituto (emoji U+1F600)
     CHECK(Parse<S>("{\"k\":\"\\u00e7\\u00C3o\"}", m) && m[A<S>("k")] == CP<S>({0xE7, 0xC3, 'o'}));
     CHECK(Parse<S>("{\"k\":\"\\uD83D\\uDE00\"}", m) && m[A<S>("k")] == CP<S>({0x1F600}));
 

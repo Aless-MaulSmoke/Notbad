@@ -18,7 +18,7 @@
 #define NOTBAD_NAME        L"Notbad"
 #define NOTBAD_CLASS       L"Notbad"
 #define NOTBAD_LINENUMBERS_CLASS L"NotbadLineNumbers"
-#define NOTBAD_VERSION     L"1.0.91"
+#define NOTBAD_VERSION     L"1.1.0"
 #define NOTBAD_HELP_URL    L"https://aless-maulsmoke.github.io/Notbad/"
 #define NOTBAD_VERSION_URL L"https://aless-maulsmoke.github.io/Notbad/version.html"
 #define NOTBAD_RELEASES_URL L"https://github.com/Aless-MaulSmoke/Notbad/releases"
@@ -28,15 +28,50 @@
 #define MAX_EDIT_BUFFER     0x7FFFFFF0u
 #define MAX_FILE_PATH       32768
 
-// ---- Cores do editor -------------------------------------------------------
-// Todas as cores do editor ficam aqui.
+// ---- Editor colors ---------------------------------------------------------
+// All editor colors are defined here.
 //
-// Texto
-#define NOTBAD_TEXT_COLOR            RGB(60, 60, 60)     // texto do documento (cinza medio)
-#define NOTBAD_ACTIVE_TEXT_COLOR     RGB(0, 0, 0)        // texto na selecao e na linha em destaque
-// Fundos
-#define NOTBAD_HIGHLIGHT_COLOR       RGB(240, 240, 240)  // fundo da linha em destaque
-#define NOTBAD_SELECTION_BACK_COLOR  GetSysColor(COLOR_HIGHLIGHT) // fundo do texto marcado (cor de selecao do sistema; troque por RGB(...) para fixar)
+// Text
+#define NOTBAD_TEXT_COLOR            RGB(80, 80, 80)     // document text (medium gray)
+#define NOTBAD_ACTIVE_TEXT_COLOR     RGB(0, 0, 0)        // text on the selection and on the highlighted line
+#define NOTBAD_CODE_HIGHLIGHT_TEXT_COLOR RGB(40, 40, 40) // text of words highlighted by Highlight Code
+// Backgrounds
+#define NOTBAD_HIGHLIGHT_COLOR       RGB(240, 240, 240)  // background of the highlighted line
+#define NOTBAD_SELECTION_BACK_COLOR  GetSysColor(COLOR_HIGHLIGHT) // background of selected text (system selection color; replace with RGB(...) to fix it)
+
+// ---- Highlight Code: rules and appearance ----------------------------------
+// The engine identifies WHICH rule matched; each rule's appearance is defined
+// here as text, so it can be changed without touching the detection logic.
+//
+// Tokens are combined with '|': "bold", "italic", "underline", "strikethrough".
+// Example: L"bold|italic|underline"
+//
+// Current rules:
+//   NB_HL_RULE_BEFORE_OPEN - word before ( [ {
+//   NB_HL_RULE_ASSIGN      - word before an isolated or compound =
+//   NB_HL_RULE_COLON       - word before an isolated :
+// Edit the style text of each X(...) entry below to change the appearance.
+#define NB_HIGHLIGHT_RULES(X) \
+    X(NB_HL_RULE_BEFORE_OPEN, L"bold") \
+    X(NB_HL_RULE_ASSIGN,      L"bold|italic") \
+    X(NB_HL_RULE_COLON,       L"italic|underline")
+
+enum NbHighlightRule
+{
+#define NB_HL_RULE_ENUM(id, style) id,
+    NB_HIGHLIGHT_RULES(NB_HL_RULE_ENUM)
+#undef NB_HL_RULE_ENUM
+    NB_HL_RULE_COUNT
+};
+
+enum NbHighlightStyle
+{
+    NB_HL_STYLE_NONE      = 0,
+    NB_HL_STYLE_BOLD      = 1 << 0,
+    NB_HL_STYLE_ITALIC    = 1 << 1,
+    NB_HL_STYLE_UNDERLINE = 1 << 2,
+    NB_HL_STYLE_STRIKE    = 1 << 3
+};
 
 enum TextEncoding
 {
@@ -71,6 +106,9 @@ struct AppSettings
     BOOL     hasWindowRect;
 };
 
+// Base document state (shell/lifecycle). Notbad feature state (highlight,
+// indentation, overwrite, blank-line band) lives in NbDocState inside the
+// editor_nb module (see editor_nb.h).
 struct Document
 {
     HWND         hEdit;
@@ -80,36 +118,7 @@ struct Document
     BOOL         bReadOnly;
     TextEncoding encoding;
     int          untitledNum;   // 1 = "Untitled", 2 = "Untitled 2", ...
-    ITextRange*  pHighlightRange;
-    ITextRange*  pSelectionRange; // trecho selecionado com NOTBAD_ACTIVE_TEXT_COLOR
-    int          fgPrevSelLen;    // tamanho da selecao na ultima atualizacao de cor
-    int          fgPrevTextLen;   // tamanho do texto na ultima atualizacao (-1 = desconhecido)
-    BOOL         bReinterpreted; // encoding trocado por "reinterpretar"; limpo ao salvar/abrir
-    BOOL         bOverwrite;     // modo Overwrite (tecla Insert), por documento
-    RECT         rcBlankHighlight;       // faixa da linha vazia pintada manualmente
-    int          blankHighlightPos;      // posicao do texto da faixa de rcBlankHighlight
-    BOOL         bBlankHighlightPainted; // rcBlankHighlight ainda esta na tela
-    BOOL         bReplaceAllPending; // ultima acao foi um Replace All em todas as abas
-    // Realce de codigo com dois estados independentes:
-    //  - edicao: so o paragrafo atual (e o anterior) e refeito, na hora;
-    //  - viewport: o bloco visivel e refeito pelo timer quando a tela muda.
-    int          codeHighlightViewStart;   // inicio do ultimo trecho visivel processado
-    int          codeHighlightViewEnd;     // fim do ultimo trecho visivel processado
-    int          codeHighlightViewFirstLine; // primeira linha visivel na ultima atualizacao
-    BOOL         bCodeHighlightViewValid;  // o trecho acima ainda reflete a tela atual
-    BOOL         bCodeHighlightNeedsClean; // pode haver realce antigo fora da tela
-    int          codeHighlightParaStart; // inicio do ultimo trecho realcado na linha atual
-    int          codeHighlightParaEnd;   // fim do ultimo trecho realcado na linha atual
-    BOOL         bCodeHighlightParaValid; // o trecho acima ainda reflete o texto atual
-    BOOL         bCodeHighlightParaDirty; // houve edicao desde o ultimo realce da linha atual
-    BOOL         bCodeHighlightSynced;    // estado do realce deste documento reflete g_settings.codeHighlighting
-    int          indentBlockFirst;     // primeiro paragrafo (1-based) do bloco de indentacao atual
-    int          indentBlockLast;      // ultimo paragrafo (1-based) do bloco de indentacao atual
-    int          indentBlockBase;      // indentacao (colunas) que define o bloco
-    int          indentBlockParaCount; // numero de paragrafos usado no calculo do bloco
-    int          indentBlockKind;      // 0 = regiao comum, 1 = bloco aberto, 2 = bloco fechado
-    int          indentBlockAnchorPara; // paragrafo da linha inicial/final do bloco
-    BOOL         bIndentBlockValid;    // o bloco acima ainda reflete o cursor/texto atuais
+    BOOL         bReinterpreted; // encoding changed via "reinterpret"; cleared on save/open
 };
 
 extern HINSTANCE    g_hInstance;
@@ -141,7 +150,7 @@ int  RunMessageLoop(void);
 void LoadStringResource(UINT id, LPWSTR buffer, int cchBuffer);
 void StartVersionCheck(HWND hWnd);
 
-// Idiomas (lang.cpp)
+// Language (lang.cpp)
 void    LangInit(void);
 LPCWSTR LangGetString(LPCWSTR lpKey);
 LPCWSTR LangGetStringById(UINT id);
@@ -187,6 +196,11 @@ void      DocUpdateTabTitle(Document* pDoc);
 void      DocGetDisplayName(Document* pDoc, LPWSTR lpBuffer, int cchBuffer);
 
 // editor.cpp
+void  GetEditSelection(HWND hEdit, int* pStart, int* pEnd);
+WCHAR GetEditCharAt(HWND hEdit, int index);
+int   GetTabWidth(void);
+DWORD EditorBeginBatch(HWND hEdit);
+void  EditorEndBatch(HWND hEdit, DWORD oldMask);
 void EditorNew(void);
 BOOL EditorOpen(LPCWSTR lpFileName);
 BOOL EditorOpenDropped(LPCWSTR lpFileName);
@@ -218,6 +232,13 @@ void EditorApplyTabWidth(void);
 void EditorApplyTabWidthTo(HWND hEdit);
 void EditorApplyIndentation(void);
 void EditorApplyTextColorTo(HWND hEdit);
+BOOL EditorLineAtCaretIsBlank(HWND hEdit);
+BOOL EditorLineRectAt(HWND hEdit, int chPos, RECT* prc);
+BOOL EditorBlankLineRect(HWND hEdit, RECT* prc);
+void EditorSetTextRangeBackColor(ITextRange* pRange, long color);
+void EditorPaintLineRange(ITextRange* pRange, BOOL bActive);
+void EditorPaintSelectionRange(ITextRange* pRange, BOOL bActive);
+void EditorReassertActiveTextColor(Document* pDoc);
 void EditorApplyCurrentLineHighlight(void);
 void EditorUpdateCurrentLineHighlight(HWND hEdit);
 void EditorUpdateIndentBlock(HWND hEdit, int caret, int textLen);
@@ -233,6 +254,7 @@ BOOL EditorHandleKeyDown(HWND hEdit, WPARAM wParam);
 BOOL EditorCopyToClipboard(HWND hEdit, BOOL bCut);
 BOOL EditorPasteFromClipboard(HWND hEdit);
 void EditorResetCaretStyle(HWND hEdit);
+void EditorResetTypingFormatForPaste(HWND hEdit);
 void EditorScheduleUniversalHighlight(Document* pDoc);
 void EditorRestartUniversalHighlight(Document* pDoc, BOOL bClear);
 void EditorSyncUniversalHighlight(Document* pDoc);

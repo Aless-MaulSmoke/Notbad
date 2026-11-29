@@ -1,4 +1,5 @@
 #include "notbad.h"
+#include "editor_nb.h"
 #include <richedit.h>
 #include <wctype.h>
 
@@ -429,7 +430,7 @@ static int ReplaceAllInDocument(Document* pDoc)
 
     // Um Replace All em todas as abas e uma unica acao para o usuario: o Undo
     // desfaz a substituicao em cada aba marcada.
-    pDoc->bReplaceAllPending = TRUE;
+    NbDoc(pDoc)->bReplaceAllPending = TRUE;
 
     EditorRestartUniversalHighlight(pDoc, FALSE);
 
@@ -460,7 +461,7 @@ static void DoReplaceAll(void)
 
     // Uma nova operacao invalida o agrupamento de Undo de um Replace All antigo.
     for (i = 0; i < g_documents.size(); ++i)
-        g_documents[i]->bReplaceAllPending = FALSE;
+        NbDoc(g_documents[i])->bReplaceAllPending = FALSE;
 
     if (g_bAllFiles)
     {

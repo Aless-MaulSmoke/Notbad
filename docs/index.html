@@ -34,6 +34,7 @@
         <li><a href="#lines">Line numbers</a></li>
         <li><a href="#editing">Editing</a>
           <ul>
+            <li><a href="#mouse">Mouse and context menu</a></li>
             <li><a href="#indentation">Indentation</a></li>
             <li><a href="#clipboard">Clipboard and keys</a></li>
             <li><a href="#encoding">Encoding</a></li>
@@ -118,14 +119,15 @@
         <h2>File tree</h2>
         <p>Open a folder with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd> to show a side panel with the folder’s files and subfolders. You can also drag and drop a folder onto Notbad and it will open automatically. The tree uses the system’s native icons.</p>
         <p>Show or hide the panel with <kbd>Ctrl</kbd>+<kbd>T</kbd>, dragging a folder into Notbad opens the tree at that folder.</p>
-        <p>Create folders <kbd>Ctrl</kbd>+<kbd>Shifit</kbd>+<kbd>N</kbd> or files <kbd>Ctrl</kbd>+<kbd>N</kbd>.</p>
+        <p>Create folders <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd> or files <kbd>Ctrl</kbd>+<kbd>N</kbd>.</p>
         <p>You can Cut|Copy|Paste folders or files with <kbd>Ctrl</kbd>+<kbd>X|C|V</kbd>, and Rename <kbd>F2</kbd> or Delete <kbd>Del</kbd> them.</p>
         <p>Press <kbd>ENTER</kbd> on a file to open it.</p>
+        <p>Press <kbd>Esc</kbd> to cancel. While dragging a file or folder, it ends the drag and nothing is moved. While creating or naming a new file or folder, it aborts the operation, closes any placeholder tab and removes the pending item from disk.</p>
       </section>
 
       <section id="lines">
         <h2>Line numbers</h2>
-        <p>Toggle the gutter with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd>.</p>
+        <p>Toggle the gutter with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd>.</p>
         <ul>
           <li><strong>Logical lines.</strong> A long line that wraps across several rows keeps a single number, so the count always matches the real lines of the document.</li>
           <li><strong>Block highlighting.</strong> The gutter also highlights the indented block that contains the cursor.</li>
@@ -138,15 +140,38 @@
         <h2>Editing</h2>
         <p>Notbad uses the Windows RichEdit engine, so editing behaves like a native Windows editor. Turn on <strong>Format &rarr; Word Wrap</strong> with <kbd>Ctrl</kbd>+<kbd>W</kbd>.</p>
 
+        <h3 id="mouse">Mouse and context menu</h3>
+        <ul>
+          <li><strong>Triple-click</strong> selects the whole logical line or paragraph. It also works with Word Wrap on, where it selects the entire line even if it spans several rows.</li>
+          <li><strong>Right-click</strong> in the editing area opens a context menu with <em>Undo</em>, <em>Cut</em>, <em>Copy</em>, <em>Paste</em> and <em>Delete</em>.</li>
+        </ul>
+
         <h3 id="indentation">Indentation</h3>
         <p>Open <strong>Format &rarr; Indent</strong> to set the indentation. You can turn auto-indent on and off with <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>I</kbd>.</p>
+        <p>The <em>Indentation</em> dialog has these options:</p>
         <ul>
-          <li><strong>Width and style.</strong> Choose the tab width, and under <em>Indent using</em> choose <em>Spaces</em> (default) or <em>Tabs</em>.</li>
+          <li><strong>Auto-indent new lines.</strong> Turns auto-indent on or off (<kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>I</kbd>).</li>
+          <li><strong>Tab size.</strong> The number of columns of one indentation level.</li>
+          <li><strong>Indent using.</strong> <em>Spaces</em> (default) or <em>Tabs</em>. This is the style used for new indentation.</li>
+          <li><strong>Convert this tab’s indentation on OK.</strong> <em>None</em> (default), <em>Convert tabs to spaces</em> or <em>Convert spaces to tabs</em>. The conversion applies to the current tab only, when you press <strong>OK</strong>.</li>
+        </ul>
+        <p>Other behavior:</p>
+        <ul>
           <li><strong>Enter.</strong> With auto-indent on, a new line copies the previous line’s indentation in the configured style. At the very start of a line, Enter does not seek indentation.</li>
           <li><strong>Tab with no selection.</strong> Inserts the configured indentation: it advances to the next tab stop with spaces, or inserts a tab character in Tabs mode.</li>
           <li><strong>Blocks.</strong> Select lines and press <kbd>Tab</kbd> to indent or <kbd>Shift</kbd>+<kbd>Tab</kbd> to unindent.</li>
-          <li><strong>Converters.</strong> Convert Tabs to Spaces, or Spaces to Tabs, for the whole document.</li>
+          <li><strong>Converters.</strong> Convert Tabs to Spaces, or Spaces to Tabs, for the whole document in the current tab.</li>
         </ul>
+
+        <p id="indent-width"><strong>Changing the indentation width of an existing file</strong></p>
+        <p>Tab size only changes how wide a <em>tab character</em> is drawn. Spaces are fixed characters, so if a file is indented with spaces, changing the tab size does nothing to it. This is how most editors behave. To resize the indentation of a file that uses spaces, go through tabs. For example, a file indented with 2 spaces per level that you want at 3:</p>
+        <ol>
+          <li>Open <strong>Format &rarr; Indent</strong>. Under <em>Convert this tab’s indentation on OK</em> choose <em>Convert spaces to tabs</em>, and under <em>Indent using</em> choose <em>Tabs</em>. Press <strong>OK</strong>.</li>
+          <li>Open <strong>Format &rarr; Indent</strong> again and set <em>Tab size</em> to <code>3</code>. Press <strong>OK</strong>. The whole document now shows its indentation with 3 columns per level.</li>
+          <li>Optional: to go back to spaces, open <strong>Format &rarr; Indent</strong>, choose <em>Convert tabs to spaces</em>, set <em>Indent using</em> to <em>Spaces</em> and press <strong>OK</strong>. The file keeps the new width, now made of spaces.</li>
+        </ol>
+        <p id="indent-code"><strong>Indentation-sensitive code.</strong> Notbad works well with code where indentation matters. Choose <em>Tabs</em> under <em>Indent using</em> for projects that use tab characters (such as Makefiles or Go), or <em>Spaces</em> for projects that use spaces (such as Python, following PEP 8). In languages like Python, where indentation is part of the syntax, keep the same style throughout the file. If a file mixes tabs and spaces, use <em>Convert tabs to spaces</em> or <em>Convert spaces to tabs</em> to make it uniform.</p>
+        <div class="note"><p>The indentation dialog is still under development. Its behavior may change in future versions.</p></div>
 
         <h3 id="clipboard">Clipboard and keys</h3>
         <ul>
@@ -175,11 +200,12 @@
         <div class="scroll">
         <table>
           <tr><th>Pattern</th><th>Rendering</th></tr>
-          <tr><td>Word to the left of <code>=</code></td><td>Bold italic</td></tr>
+          <tr><td>Word to the left of <code>=</code> or of a compound assignment operator such as <code>:=</code>, <code>+=</code>, <code>-=</code>, <code>*=</code>, <code>/=</code>, <code>%=</code>, <code>.=</code> or <code>..=</code></td><td>Bold italic</td></tr>
           <tr><td>Word to the left of <code>:</code></td><td>Italic</td></tr>
           <tr><td>Word to the left of <code>(</code>, <code>{</code> or <code>[</code></td><td>Bold</td></tr>
         </table>
         </div>
+        <p>Compound assignment and concatenation operators count as a single operator, so in <code>total += 1</code> or <code>name .= "x"</code> the variable on the left is highlighted exactly as it would be with a plain <code>=</code>.</p>
         <p>Highlighting is computed only for the visible area of the editor, which keeps large files responsive. Changing the font, indenting blocks and editing trigger characters keep the highlighting consistent.</p>
       </section>
 
@@ -205,7 +231,9 @@
           <tr><td><kbd>Ctrl</kbd>+<kbd>F4</kbd></td><td>Close the current tab</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>O</kbd></td><td>Open a folder in the file tree</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>T</kbd></td><td>Show or hide the file tree</td></tr>
-          <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd></td><td>Show or hide line numbers</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>G</kbd></td><td>Show or hide line numbers</td></tr>
+          <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>N</kbd></td><td>New folder (with the file tree in focus)</td></tr>
+          <tr><td><kbd>Esc</kbd></td><td>Cancel a drag or a new file/folder in the file tree</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd></td><td>Highlight the current line</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>H</kbd></td><td>Toggle code highlighting</td></tr>
           <tr><td><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>I</kbd></td><td>Turn auto-indent on or off</td></tr>

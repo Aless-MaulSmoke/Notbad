@@ -5,6 +5,7 @@
 #include <ole2.h>
 #include <richole.h>
 #include <tom.h>
+#include <textserv.h>
 #include <string>
 #include <wctype.h>
 #include <map>
@@ -500,88 +501,43 @@ static LRESULT CALLBACK RichEditSubclassProc(HWND hWnd, UINT msg, WPARAM wParam,
 }
 
 // ---------------------------------------------------------------------------
-// Silences the RichEdit beeps.
+// Disables the RichEdit beeps through the official ITextServices property.
 //
 // SES_ALLOWBEEPS does not cover the "no-op" beep (moving the caret before the
-// start or after the end of the text): Msftedit calls MessageBeep, imported by
-// delay-load. Here the delay-load entry is replaced by a stub that does
-// nothing. This silences the component without intercepting key by key.
+// start or after the end of the text). The control exposes ITextServices through
+// EM_GETOLEINTERFACE; clearing TXTBIT_ALLOWBEEP turns those beeps off.
 // ---------------------------------------------------------------------------
-typedef struct
+static void NbDisableRichEditBeep(HWND hEdit)
 {
-    DWORD grAttrs, rvaDLLName, rvaHmod, rvaIAT, rvaINT, rvaBoundIAT,
-          rvaUnloadIAT, dwTimeStamp;
-} NbDelayDescr;
-
-static BOOL WINAPI NbQuietMessageBeep(DWORD uType)
-{
-    (void)uType;
-    return TRUE;
-}
-
-static void NbSilenceRichEditBeeps(void)
-{
-    static BOOL s_done = FALSE;
+    IRichEditOle* pOle = NULL;
+    ITextServices* pServices = NULL;
+    const IID* pIID;
     HMODULE hLib;
-    BYTE* base;
-    PIMAGE_DOS_HEADER dos;
-    PIMAGE_NT_HEADERS nt;
-    DWORD rvaDir;
-    NbDelayDescr* d;
 
-    if (s_done)
+    if (hEdit == NULL)
         return;
-    s_done = TRUE;
 
+    // The IID is exported by the RichEdit module; no uuid.lib is required.
     hLib = GetModuleHandleW(L"Msftedit.dll");
+    if (hLib == NULL)
+        hLib = GetModuleHandleW(L"Riched20.dll");
     if (hLib == NULL)
         return;
 
-    base = (BYTE*)hLib;
-    dos = (PIMAGE_DOS_HEADER)base;
-    if (dos->e_magic != IMAGE_DOS_SIGNATURE)
+    pIID = (const IID*)GetProcAddress(hLib, "IID_ITextServices");
+    if (pIID == NULL)
         return;
 
-    nt = (PIMAGE_NT_HEADERS)(base + dos->e_lfanew);
-    if (nt->Signature != IMAGE_NT_SIGNATURE)
+    if (SendMessageW(hEdit, EM_GETOLEINTERFACE, 0, (LPARAM)&pOle) == 0 || pOle == NULL)
         return;
 
-    rvaDir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_DELAY_IMPORT].VirtualAddress;
-    if (rvaDir == 0)
-        return;
-
-    for (d = (NbDelayDescr*)(base + rvaDir);
-         d->rvaDLLName || d->rvaIAT || d->rvaINT; ++d)
+    if (SUCCEEDED(pOle->QueryInterface(*pIID, (void**)&pServices)) && pServices != NULL)
     {
-        PIMAGE_THUNK_DATA pInt;
-        PIMAGE_THUNK_DATA pIat;
-        int i;
-
-        if (d->rvaINT == 0)
-            continue;
-
-        pInt = (PIMAGE_THUNK_DATA)(base + d->rvaINT);
-        pIat = (PIMAGE_THUNK_DATA)(base + (d->rvaIAT ? d->rvaIAT : d->rvaINT));
-
-        for (i = 0; pInt[i].u1.AddressOfData != 0; ++i)
-        {
-            PIMAGE_IMPORT_BY_NAME pName;
-            DWORD oldProt;
-
-            if (IMAGE_SNAP_BY_ORDINAL(pInt[i].u1.Ordinal))
-                continue;
-
-            pName = (PIMAGE_IMPORT_BY_NAME)(base + pInt[i].u1.AddressOfData);
-            if (lstrcmpA((LPCSTR)pName->Name, "MessageBeep") != 0)
-                continue;
-
-            if (VirtualProtect(&pIat[i].u1.Function, sizeof(void*), PAGE_READWRITE, &oldProt))
-            {
-                pIat[i].u1.Function = (ULONG_PTR)NbQuietMessageBeep;
-                VirtualProtect(&pIat[i].u1.Function, sizeof(void*), oldProt, &oldProt);
-            }
-        }
+        pServices->OnTxPropertyBitsChange(TXTBIT_ALLOWBEEP, 0);
+        pServices->Release();
     }
+
+    pOle->Release();
 }
 
 HWND NbCreateRichEdit(Document* pDoc)
@@ -597,14 +553,13 @@ HWND NbCreateRichEdit(Document* pDoc)
     if (hEdit == NULL)
         return NULL;
 
-    // Msftedit is already loaded: silence the delay-load MessageBeep.
-    NbSilenceRichEditBeeps();
+    // Disable the RichEdit no-op beep through the official property bit.
+    NbDisableRichEditBeep(hEdit);
 
     EditorApplyWordWrapTo(hEdit, g_settings.wordWrap);
     SendMessageW(hEdit, EM_SETEDITSTYLE, SES_EXTENDBACKCOLOR, SES_EXTENDBACKCOLOR);
-    // Keep the documented flag off (covers any beep that still passes through
-    // EM_SETEDITSTYLE). The real source of the navigation beep is MessageBeep,
-    // handled above.
+    // Keep the documented flag off as a fallback; the no-op beep is handled
+    // through TXTBIT_ALLOWBEEP above.
     SendMessageW(hEdit, EM_SETEDITSTYLE, 0, SES_ALLOWBEEPS);
 
     SendMessageW(hEdit, EM_SETLIMITTEXT, MAX_EDIT_BUFFER, 0);
